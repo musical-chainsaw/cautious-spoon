@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DayLens — Excel Analytics</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #07101a;
+      --bg2: #0d1724;
+      --text: #eef6ff;
+      --muted: #91a4b8;
+      --line: rgba(255,255,255,.11);
+      --glass: rgba(255,255,255,.065);
+      --glass2: rgba(255,255,255,.095);
+      --accent: #7dd3fc;
+      --accent2: #a78bfa;
+      --good: #86efac;
+      --warn: #fcd34d;
+      --danger: #fda4af;
+      --shadow: 0 24px 80px rgba(0,0,0,.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; color: var(--text); background:
+        radial-gradient(circle at 15% 10%, rgba(125,211,252,.13), transparent 30%),
+        radial-gradient(circle at 85% 20%, rgba(167,139,250,.14), transparent 32%),
+        linear-gradient(135deg, var(--bg), var(--bg2));
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      min-height: 100vh; overflow-x: hidden;
+    }
+    body::before {
+      content:""; position:fixed; inset:-30%; pointer-events:none;
+      background: conic-gradient(from 120deg, transparent, rgba(125,211,252,.06), transparent 25%, rgba(167,139,250,.05), transparent 55%);
+      filter: blur(50px); animation: drift 18s linear infinite; z-index: -1;
+    }
+    @keyframes drift { to { transform: rotate(360deg) scale(1.08); } }
+    @keyframes rise { from { opacity:0; transform: translateY(14px); } to { opacity:1; transform:none; } }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(125,211,252,.0), 0 0 35px rgba(125,211,252,.16); } }
+    .wrap { width:min(1450px, calc(100% - 36px)); margin:auto; padding:28px 0 60px; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:18px; margin-bottom:24px; }
+    .brand { display:flex; gap:13px; align-items:center; }
+    .logo {
+      width:46px;height:46px;border-radius:15px; display:grid;place-items:center;
+      background:linear-gradient(135deg,rgba(125,211,252,.35),rgba(167,139,250,.32));
+      border:1px solid var(--line); box-shadow:var(--shadow); font-size:22px;
+      animation:pulse 4s ease-in-out infinite;
+    }
+    h1 { margin:0; font-size:clamp(26px,4vw,40px); letter-spacing:-.04em; }
+    .subtitle { color:var(--muted); margin-top:3px; font-size:13px; }
+    .glass {
+      background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.035));
+      border:1px solid var(--line); backdrop-filter: blur(22px); -webkit-backdrop-filter:blur(22px);
+      border-radius:24px; box-shadow:var(--shadow);
+    }
+    .upload {
+      padding:26px; display:flex; align-items:center; justify-content:space-between; gap:22px;
+      min-height:145px; animation:rise .5s ease both;
+    }
+    .dropzone {
+      border:1px dashed rgba(255,255,255,.25); border-radius:18px; padding:20px; flex:1;
+      transition:.25s; cursor:pointer; background:rgba(255,255,255,.025);
+    }
+    .dropzone:hover,.dropzone.drag { border-color:rgba(125,211,252,.65); background:rgba(125,211,252,.06); transform:translateY(-1px); }
+    .dropzone strong { display:block; font-size:17px; }
+    .dropzone span { color:var(--muted); font-size:13px; display:block; margin-top:5px; }
+    input[type=file] { display:none; }
+    button, select, input[type=date] {
+      border:1px solid var(--line); background:rgba(255,255,255,.07); color:var(--text);
+      border-radius:13px; padding:11px 13px; font:inherit; outline:none;
+    }
+    button { cursor:pointer; transition:.2s; }
+    button:hover { transform:translateY(-1px); background:rgba(255,255,255,.12); }
+    .primary { background:linear-gradient(135deg,rgba(125,211,252,.28),rgba(167,139,250,.25)); }
+    .toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:18px 0; }
+    .toolbar .grow { flex:1; }
+    .hidden { display:none !important; }
+    .stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; margin:18px 0; }
+    .stat { padding:18px; animation:rise .5s ease both; }
+    .stat:nth-child(2){animation-delay:.04s}.stat:nth-child(3){animation-delay:.08s}.stat:nth-child(4){animation-delay:.12s}.stat:nth-child(5){animation-delay:.16s}
+    .stat .label { color:var(--muted); font-size:12px; }
+    .stat .value { font-size:28px; font-weight:700; margin-top:8px; letter-spacing:-.03em; }
+    .stat .hint { color:var(--muted); font-size:11px; margin-top:5px; }
+    .grid { display:grid; grid-template-columns:1.45fr 1fr; gap:16px; margin-top:16px; }
+    .card { padding:20px; animation:rise .55s ease both; }
+    .card h2 { font-size:16px; margin:0 0 3px; }
+    .card p { color:var(--muted); font-size:12px; margin:0 0 16px; }
+    .chartbox { position:relative; height:350px; }
+    .controls { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:15px; }
+    label { color:var(--muted); font-size:11px; display:block; margin-bottom:6px; }
+    .control select { width:100%; }
+    .multi {
+      display:flex; flex-wrap:wrap; gap:7px; min-height:43px; padding:7px;
+      border:1px solid var(--line); border-radius:13px; background:rgba(255,255,255,.035);
+    }
+    .chip {
+      padding:7px 9px; border-radius:10px; background:rgba(255,255,255,.06); cursor:pointer; font-size:11px;
+      border:1px solid transparent; user-select:none;
+    }
+    .chip.active { border-color:rgba(125,211,252,.5); background:rgba(125,211,252,.13); color:#dff7ff; }
+    .full { grid-column:1/-1; }
+    .table-wrap { overflow:auto; max-height:430px; border:1px solid var(--line); border-radius:15px; }
+    table { width:100%; border-collapse:collapse; font-size:12px; }
+    th,td { padding:10px 12px; border-bottom:1px solid rgba(255,255,255,.07); text-align:left; white-space:nowrap; }
+    th { position:sticky; top:0; background:#101b29; z-index:1; color:#cbd8e6; }
+    tr:hover td { background:rgba(255,255,255,.025); }
+    .pill { display:inline-block; padding:4px 7px; border-radius:999px; font-size:10px; background:rgba(255,255,255,.07); }
+    .pill.yes { background:rgba(134,239,172,.13); color:var(--good); }
+    .pill.vac { background:rgba(252,211,77,.13); color:var(--warn); }
+    .empty { padding:45px 15px; text-align:center; color:var(--muted); }
+    .footer { color:var(--muted); font-size:11px; text-align:center; margin-top:25px; }
+    .toast { position:fixed; right:20px; bottom:20px; padding:13px 15px; border-radius:14px; background:#101b29; border:1px solid var(--line); box-shadow:var(--shadow); opacity:0; transform:translateY(10px); transition:.25s; pointer-events:none; z-index:20; }
+    .toast.show { opacity:1; transform:none; }
+    @media(max-width:1050px){ .stats{grid-template-columns:repeat(3,1fr)} .grid{grid-template-columns:1fr} .controls{grid-template-columns:repeat(2,1fr)} }
+    @media(max-width:650px){ .wrap{width:min(100% - 22px,1450px);padding-top:16px}.topbar{align-items:flex-start}.upload{padding:16px;display:block}.stats{grid-template-columns:repeat(2,1fr)} .controls{grid-template-columns:1fr}.chartbox{height:280px}.stat .value{font-size:22px} }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">✦</div>
+      <div><h1>DayLens</h1><div class="subtitle">Private Excel analytics · direkt im Browser</div></div>
+    </div>
+    <div id="fileName" class="subtitle">Noch keine Datei geladen</div>
+  </header>
+
+  <section class="glass upload">
+    <label class="dropzone" id="dropzone">
+      <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+      <strong>Excel-Datei hier ablegen oder auswählen</strong>
+      <span>Unterstützt XLSX, XLS und CSV. Die Daten werden im Browser verarbeitet.</span>
+    </label>
+    <button class="primary" id="sampleBtn">Beispiel laden</button>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="toolbar glass" style="padding:12px 14px">
+      <div>
+        <label>Von</label><input id="fromDate" type="date">
+      </div>
+      <div>
+        <label>Bis</label><input id="toDate" type="date">
+      </div>
+      <div>
+        <label>Ferien</label>
+        <select id="vacFilter"><option value="all">Alle</option><option value="yes">Nur Ferien</option><option value="no">Ohne Ferien</option></select>
+      </div>
+      <div>
+        <label>Dream</label>
+        <select id="dreamFilter"><option value="all">Alle</option><option value="yes">Dream = Yes</option><option value="no">Dream = No</option></select>
+      </div>
+      <button id="resetFilters">Filter zurücksetzen</button>
+      <div class="grow"></div>
+      <button id="downloadCsv">Gefilterte Daten exportieren</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="grid">
+      <section class="glass card">
+        <h2>Verlauf</h2><p>Wähle die wichtigsten Kennzahlen für den Zeitverlauf.</p>
+        <div class="controls">
+          <div class="control"><label>X-Achse</label><select id="trendX"></select></div>
+          <div class="control"><label>Y-Achse</label><select id="trendY"></select></div>
+          <div class="control"><label>2. Y-Achse</label><select id="trendY2"><option value="">Keine</option></select></div>
+          <div class="control"><label>Diagramm</label><select id="trendType"><option value="line">Linie</option><option value="bar">Balken</option></select></div>
+        </div>
+        <div class="chartbox"><canvas id="trendChart"></canvas></div>
+      </section>
+
+      <section class="glass card">
+        <h2>Verteilungen</h2><p>Ein schneller Blick auf Aktivität, Content und Träume.</p>
+        <div class="controls" style="grid-template-columns:1fr 1fr">
+          <div class="control"><label>Parameter</label><select id="distParam"></select></div>
+          <div class="control"><label>Diagramm</label><select id="distType"><option value="bar">Balken</option><option value="doughnut">Donut</option></select></div>
+        </div>
+        <div class="chartbox"><canvas id="distChart"></canvas></div>
+      </section>
+
+      <section class="glass card full">
+        <h2>Custom Graph Builder</h2>
+        <p>Mehrere Parameter gleichzeitig einbinden — z. B. <b>screentime + content level + activity level</b> über das Datum.</p>
+        <div class="controls" style="grid-template-columns:1fr 2fr 1fr">
+          <div class="control"><label>X-Achse</label><select id="customX"></select></div>
+          <div class="control"><label>Y-Parameter (mehrere anklickbar)</label><div class="multi" id="customYs"></div></div>
+          <div class="control"><label>Diagramm</label><select id="customType"><option value="line">Linie</option><option value="bar">Balken</option><option value="scatter">Scatter</option></select></div>
+        </div>
+        <div class="chartbox"><canvas id="customChart"></canvas></div>
+      </section>
+
+      <section class="glass card full">
+        <h2>Rohdaten</h2><p>Automatisch erkannte Spalten und normalisierte Werte.</p>
+        <div class="table-wrap"><table id="dataTable"></table></div>
+      </section>
+    </div>
+  </section>
+  <div class="footer">DayLens verarbeitet die ausgewählte Datei clientseitig. Es gibt kein eigenes Upload-Backend.</div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+const state = { rows: [], filtered: [], cols: {}, charts: {} };
+
+const aliases = {
+  date: ['date','datum','day','tag'],
+  screentime: ['screentime','screen time','screen_time','bildschirmzeit'],
+  activity: ['activity level','activity','aktivität','aktivitaet','activitylevel'],
+  content: ['content level','content','contentlevel'],
+  sleep: ['sleep time','sleep time ','sleeptime','schlafzeit'],
+  bedtime: ['bed time','bedtime','zu bett','bettzeit'],
+  dream: ['dream?','dream','traum','dreams'],
+  activities: ['activities','activity text','aktivitäten','aktivitaten'],
+  vacation: ['ferien?','ferien','vacation','holiday','holidays']
+};
+const numericKeys = ['screentime','activity','content','sleep','bedtime'];
+const labels = {
+  date:'Datum', screentime:'Screentime', activity:'Activity Level', content:'Content Level',
+  sleep:'Sleep Time', bedtime:'Bed Time', dream:'Dream', activities:'Activities', vacation:'Ferien'
+};
+
+function norm(s){ return String(s ?? '').toLowerCase().trim().replace(/\s+/g,' '); }
+function cleanNum(v){
+  if(v === null || v === undefined || v === '') return null;
+  if(typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const s = String(v).replace(',','.').trim();
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+function boolDream(v){
+  const s=norm(v);
+  if(['1','yes','ja','true','y','x'].includes(s)) return 1;
+  if(['0','no','nein','false','n'].includes(s)) return 0;
+  return cleanNum(v) === 1 ? 1 : 0;
+}
+function isVac(v){ return norm(v)==='ferien' || ['yes','ja','true','1','x'].includes(norm(v)); }
+function dateObj(v){
+  if(v instanceof Date && !isNaN(v)) return v;
+  if(typeof v==='number' && XLSX?.SSF) {
+    const d=XLSX.SSF.parse_date_code(v);
+    if(d) return new Date(d.y,d.m-1,d.d);
+  }
+  const d=new Date(v); return isNaN(d) ? null : d;
+}
+function fmtDate(v){
+  const d=v instanceof Date?v:dateObj(v); if(!d)return '';
+  return d.toISOString().slice(0,10);
+}
+function detectColumns(headers){
+  const result={};
+  for(const key of Object.keys(aliases)){
+    const found=headers.find(h => aliases[key].some(a => norm(h)===norm(a) || norm(h).includes(norm(a))));
+    result[key]=found ?? null;
+  }
+  return result;
+}
+function normalizeRows(raw){
+  const headers=Object.keys(raw[0]||{});
+  state.cols=detectColumns(headers);
+  return raw.map(r=>{
+    const out={};
+    for(const key of Object.keys(state.cols)){
+      const source=state.cols[key];
+      const v=source ? r[source] : null;
+      if(key==='date') out[key]=dateObj(v);
+      else if(numericKeys.includes(key)) out[key]=cleanNum(v);
+      else if(key==='dream') out[key]=boolDream(v);
+      else if(key==='vacation') out[key]=isVac(v);
+      else out[key]=v ?? '';
+    }
+    return out;
+  }).filter(r=>r.date);
+}
+
+// --- FIX: robustes Einlesen ---
+// Vorher wurde IMMER nur wb.SheetNames[0] gelesen. Wenn das erste Blatt leer war
+// (z.B. ein leeres Deckblatt) oder die erkannte Datentabelle aus irgendeinem
+// Grund 0 Zeilen ergab, kam sofort "Die erste Tabelle ist leer." – obwohl in
+// einem anderen Blatt (oder weiter unten im gleichen Blatt) Daten stehen.
+// Jetzt wird jedes Blatt durchprobiert und das erste mit tatsächlichen Zeilen
+// verwendet. Zusätzlich wird sheet_to_json mit "raw:false" + defval versucht,
+// falls das reine Objekt-Parsing an leeren führenden Zeilen/Spalten scheitert.
+function extractRowsFromWorkbook(wb){
+  for(const name of wb.SheetNames){
+    const sheet=wb.Sheets[name];
+    if(!sheet || !sheet['!ref']) continue; // Blatt ganz ohne Inhalt
+    let data=XLSX.utils.sheet_to_json(sheet,{defval:''});
+    if(!data.length){
+      // Fallback: manche Exporte haben Leerzeilen/-spalten vor den echten Headern.
+      // range:0 zwingt XLSX, ab der ersten belegten Zelle zu lesen.
+      data=XLSX.utils.sheet_to_json(sheet,{defval:'', range:0, blankrows:false});
+    }
+    if(data.length) return { rows: data, sheetName: name };
+  }
+  return { rows: [], sheetName: null };
+}
+
+async function readFile(file){
+  const buf=await file.arrayBuffer();
+  const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  if(!wb.SheetNames.length) throw new Error('Die Datei enthält keine Tabellenblätter.');
+  const { rows: raw, sheetName } = extractRowsFromWorkbook(wb);
+  if(!raw.length) throw new Error(`Es wurden in keinem der ${wb.SheetNames.length} Tabellenblätter (${wb.SheetNames.join(', ')}) Datenzeilen gefunden.`);
+  state.rows=normalizeRows(raw);
+  if(!state.rows.length) throw new Error('Zeilen gefunden, aber keine Spalte "Date" konnte erkannt/geparst werden. Prüfe die Kopfzeile.');
+  document.getElementById('fileName').textContent=`${file.name} · Blatt "${sheetName}" · ${state.rows.length} Zeilen`;
+  document.getElementById('app').classList.remove('hidden');
+  setupUI(); applyFilters(); toast('Datei erfolgreich eingelesen');
+}
+function availableNumeric(){
+  return Object.keys(labels).filter(k=>numericKeys.includes(k) && state.rows.some(r=>r[k]!==null));
+}
+function setupSelect(id, opts, first){
+  const el=document.getElementById(id); el.innerHTML='';
+  opts.forEach(k=>{ const o=document.createElement('option'); o.value=k; o.textContent=labels[k]||k; el.appendChild(o); });
+  if(first && opts.includes(first)) el.value=first;
+}
+function setupUI(){
+  const nums=availableNumeric();
+  const allX=['date',...nums];
+  setupSelect('trendX',allX,'date');
+  setupSelect('trendY',nums,'screentime');
+  setupSelect('trendY2',nums,'content');
+  setupSelect('distParam',[...nums,'dream','vacation'],'activity');
+  setupSelect('customX',allX,'date');
+  const box=document.getElementById('customYs'); box.innerHTML='';
+  nums.forEach(k=>{
+    const chip=document.createElement('div'); chip.className='chip'; chip.textContent=labels[k];
+    chip.dataset.key=k; chip.onclick=()=>{chip.classList.toggle('active'); renderCustom();}; box.appendChild(chip);
+  });
+  box.querySelector('[data-key="screentime"]')?.classList.add('active');
+  box.querySelector('[data-key="activity"]')?.classList.add('active');
+  const dates=state.rows.map(r=>r.date).filter(Boolean).sort((a,b)=>a-b);
+  document.getElementById('fromDate').value=fmtDate(dates[0]);
+  document.getElementById('toDate').value=fmtDate(dates[dates.length-1]);
+  ['trendX','trendY','trendY2','trendType','distParam','distType','customX','customType'].forEach(id=>document.getElementById(id).onchange=()=>{
+    applyFilters();
+  });
+  ['fromDate','toDate','vacFilter','dreamFilter'].forEach(id=>document.getElementById(id).onchange=applyFilters);
+}
+function applyFilters(){
+  if(!state.rows.length)return;
+  const from=document.getElementById('fromDate').value, to=document.getElementById('toDate').value;
+  const vac=document.getElementById('vacFilter').value, dream=document.getElementById('dreamFilter').value;
+  state.filtered=state.rows.filter(r=>{
+    const d=fmtDate(r.date);
+    if(from && d<from) return false; if(to && d>to) return false;
+    if(vac==='yes' && !r.vacation)return false; if(vac==='no' && r.vacation)return false;
+    if(dream==='yes' && r.dream!==1)return false; if(dream==='no' && r.dream!==0)return false;
+    return true;
+  });
+  renderStats(); renderTrend(); renderDist(); renderCustom(); renderTable();
+}
+function avg(key){
+  const a=state.filtered.map(r=>r[key]).filter(v=>typeof v==='number'&&!isNaN(v));
+  return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
+}
+function renderStats(){
+  const n=state.filtered.length;
+  const st=[
+    ['Tage',n,n===1?'Tag':'Tage'],
+    ['Ø Screentime',avg('screentime')==null?'—':avg('screentime').toFixed(1)+' h','pro Tag'],
+    ['Ø Activity',avg('activity')==null?'—':avg('activity').toFixed(1)+'/4','Level 0–4'],
+    ['Ø Content',avg('content')==null?'—':avg('content').toFixed(1)+'/10','Level 0–10'],
+    ['Dream',n?Math.round(state.filtered.filter(r=>r.dream===1).length/n*100)+'%':'—','Anteil Yes']
+  ];
+  document.getElementById('stats').innerHTML=st.map(x=>`<div class="glass stat"><div class="label">${x[0]}</div><div class="value">${x[1]}</div><div class="hint">${x[2]}</div></div>`).join('');
+}
+function valueForX(r,key){ if(key==='date') return fmtDate(r.date); return r[key]; }
+function makeChart(id, config){
+  if(state.charts[id]) state.charts[id].destroy();
+  state.charts[id]=new Chart(document.getElementById(id),config);
+}
+function baseOpts(){
+  return {responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{labels:{color:'#cbd8e6',boxWidth:12}}},
+    scales:{x:{ticks:{color:'#8194a8'},grid:{color:'rgba(255,255,255,.06)'}},
+            y:{ticks:{color:'#8194a8'},grid:{color:'rgba(255,255,255,.06)'}}}};
+}
+function renderTrend(){
+  const x=document.getElementById('trendX').value, y=document.getElementById('trendY').value, y2=document.getElementById('trendY2').value;
+  const type=document.getElementById('trendType').value, rows=state.filtered;
+  const labelsX=rows.map(r=>valueForX(r,x));
+  const datasets=[{label:labels[y],data:rows.map(r=>r[y]),tension:.35,spanGaps:true,borderWidth:2,pointRadius:2}];
+  if(y2) datasets.push({label:labels[y2],data:rows.map(r=>r[y2]),tension:.35,spanGaps:true,borderWidth:2,pointRadius:2});
+  makeChart('trendChart',{type,data:{labels:labelsX,datasets},options:baseOpts()});
+}
+function renderDist(){
+  const key=document.getElementById('distParam').value, type=document.getElementById('distType').value;
+  const vals=state.filtered.map(r=>r[key]).filter(v=>v!==null&&v!==undefined&&v!=='');
+  const counts={}; vals.forEach(v=>{const k=key==='dream'?(v?'Yes':'No'):key==='vacation'?(v?'Ferien':'Normal'):String(v); counts[k]=(counts[k]||0)+1;});
+  makeChart('distChart',{type,data:{labels:Object.keys(counts),datasets:[{label:labels[key],data:Object.values(counts),borderWidth:1}]},options:baseOpts()});
+}
+function renderCustom(){
+  const x=document.getElementById('customX').value, type=document.getElementById('customType').value;
+  const keys=[...document.querySelectorAll('#customYs .chip.active')].map(c=>c.dataset.key);
+  const rows=state.filtered;
+  let datasets=keys.map(k=>({label:labels[k],data:rows.map(r=>({x:valueForX(r,x),y:r[k]})),tension:.35,spanGaps:true,borderWidth:2,pointRadius:type==='scatter'?3:2,showLine:type!=='scatter'}));
+  if(type==='scatter') {
+    makeChart('customChart',{type:'scatter',data:{datasets},options:{...baseOpts(),scales:{x:{type:'category',ticks:{color:'#8194a8'},grid:{color:'rgba(255,255,255,.06)'}},y:{ticks:{color:'#8194a8'},grid:{color:'rgba(255,255,255,.06)'}}}}});
+  } else {
+    makeChart('customChart',{type,data:{labels:rows.map(r=>valueForX(r,x)),datasets:datasets.map(d=>({...d,data:d.data.map(p=>p.y)}))},options:baseOpts()});
+  }
+}
+function renderTable(){
+  const keys=['date','screentime','activity','content','sleep','bedtime','dream','activities','vacation'];
+  const present=keys.filter(k=>state.rows.some(r=>r[k]!==null&&r[k]!==undefined&&r[k]!==''));
+  const head='<thead><tr>'+present.map(k=>`<th>${labels[k]}</th>`).join('')+'</tr></thead>';
+  const body='<tbody>'+state.filtered.map(r=>'<tr>'+present.map(k=>{
+    if(k==='date') return `<td>${fmtDate(r[k])}</td>`;
+    if(k==='dream') return `<td><span class="pill ${r[k]?'yes':''}">${r[k]?'Yes':'No'}</span></td>`;
+    if(k==='vacation') return `<td>${r[k]?'<span class="pill vac">Ferien</span>':''}</td>`;
+    return `<td>${String(r[k]??'')}</td>`;
+  }).join('')+'</tr>').join('')+'</tbody>';
+  document.getElementById('dataTable').innerHTML=head+body;
+}
+function exportCsv(){
+  const rows=state.filtered.map(r=>({date:fmtDate(r.date),screentime:r.screentime,'activity level':r.activity,'content level':r.content,'sleep time':r.sleep,'bed time':r.bedtime,'dream?':r.dream?'yes':'no',activities:r.activities,'ferien?':r.vacation?'ferien':''}));
+  const ws=XLSX.utils.json_to_sheet(rows), wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Filtered');
+  XLSX.writeFile(wb,'daylens-filtered.xlsx'); toast('Export erstellt');
+}
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200);}
+function loadSample(){
+  const rows=[
+    {date:new Date('2024-12-27'),screentime:0,activity:0,content:2,sleep:8.2,bedtime:22.5,dream:1,activities:'walk',vacation:true},
+    {date:new Date('2024-12-28'),screentime:5.5,activity:3,content:7,sleep:7.4,bedtime:23.2,dream:0,activities:'friends',vacation:false},
+    {date:new Date('2024-12-29'),screentime:3.1,activity:4,content:6,sleep:8.0,bedtime:22.8,dream:1,activities:'sport',vacation:false},
+    {date:new Date('2024-12-30'),screentime:6.8,activity:2,content:8,sleep:6.9,bedtime:0.1,dream:0,activities:'gaming',vacation:true},
+    {date:new Date('2024-12-31'),screentime:4.2,activity:3,content:5,sleep:8.7,bedtime:1.2,dream:1,activities:'party',vacation:true}
+  ];
+  state.rows=rows; state.cols={}; document.getElementById('fileName').textContent='Beispieldaten · 5 Zeilen';
+  document.getElementById('app').classList.remove('hidden'); setupUI(); applyFilters();
+}
+document.getElementById('fileInput').onchange=e=>e.target.files[0]&&readFile(e.target.files[0]).catch(err=>toast(err.message));
+document.getElementById('sampleBtn').onclick=loadSample;
+document.getElementById('resetFilters').onclick=()=>{setupUI();applyFilters();};
+document.getElementById('downloadCsv').onclick=exportCsv;
+const dz=document.getElementById('dropzone');
+['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drag');}));
+dz.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)readFile(f).catch(err=>toast(err.message));});
+</script>
+</body>
+</html>
